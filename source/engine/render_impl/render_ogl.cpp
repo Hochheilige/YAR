@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <iostream>
 #include <fstream>
+#include <functional>
 
 #include <vector>
 #include <array>
@@ -32,6 +33,8 @@ void gl_cmdBeginGpuScope(yar_cmd_buffer* cmd, const char* name);
 void gl_cmdEndGpuScope(yar_cmd_buffer* cmd);
 uint32_t gl_getGpuScopeResults(yar_gpu_scope_result* out, uint32_t max_count);
 #endif
+
+using yar_command = std::function<void()>;
 
 // ======================================= //
 //            Load Variables               //
@@ -130,11 +133,17 @@ struct yar_gl_pipeline
 struct yar_gl_cmd_buffer
 {
     yar_cmd_buffer cmd;
+
+    std::vector<yar_command> commands;
+    yar_push_constant* push_constant;
+
     GLuint vao;
     GLenum topology;
     GLuint fbo;
     bool scissor_enabled;
 };
+
+
 
 static constexpr std::array<yar_gl_format_info, yar_format_count> build_gl_format_table()
 {
@@ -1393,22 +1402,28 @@ void gl_addQueue([[maybe_unused]] yar_cmd_queue_desc* desc, yar_cmd_queue** queu
     if (new_queue == nullptr)
         return;
 
-    new (&new_queue->queue) std::vector<yar_cmd_buffer*>();
-    new_queue->queue.reserve(8); // just random 
     *queue = new_queue;
+}
+
+void gl_addCmdAllocator(yar_cmd_allocator_desc* desc, yar_cmd_allocator** allocator)
+{
+    yar_cmd_allocator* new_allocator = (yar_cmd_allocator*)std::malloc(sizeof(yar_cmd_allocator));
+    if (new_allocator == nullptr)
+        return;
+
+    new_allocator->queue = desc->queue;
+
+    *allocator = new_allocator;
 }
 
 void gl_addCmd(yar_cmd_buffer_desc* desc, yar_cmd_buffer** cmd)
 {
-    using Command = std::function<void()>;
-
     yar_gl_cmd_buffer* new_cmd = static_cast<yar_gl_cmd_buffer*>(
         std::calloc(1, sizeof(yar_gl_cmd_buffer))
     );
     *cmd = &new_cmd->cmd;
     
-    new (&new_cmd->cmd.commands) std::vector<Command>();
-    desc->current_queue->queue.push_back(&new_cmd->cmd);
+    new (&new_cmd->commands) std::vector<yar_command>();
 
     if (desc->use_push_constant)
     {
@@ -1436,7 +1451,7 @@ void gl_addCmd(yar_cmd_buffer_desc* desc, yar_cmd_buffer** cmd)
         }
 
         new_pc->size = desc->pc_desc->size;
-        new_cmd->cmd.push_constant = new_pc;
+        new_cmd->push_constant = new_pc;
     }
 
     glCreateFramebuffers(1, &new_cmd->fbo);
@@ -1568,12 +1583,6 @@ void gl_removeQueue(yar_cmd_queue* queue)
     if (queue == nullptr)
         return;
 
-    // The queue tracks cmd buffers but does not own them, so they are not
-    // removed here. Destroying the vector only drops the pointers, it never
-    // dereferences them, so removing the cmds first is fine too.
-    using CmdBuffers = std::vector<yar_cmd_buffer*>;
-    queue->queue.~CmdBuffers();
-
     std::free(queue);
 }
 
@@ -1584,18 +1593,25 @@ void gl_removeCmd(yar_cmd_buffer* cmd)
 
     auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
 
-    if (cmd->push_constant)
+    if (gl_cmd->push_constant)
     {
-        gl_removeBuffer(cmd->push_constant->buffer);
-        std::free(cmd->push_constant);
+        gl_removeBuffer(gl_cmd->push_constant->buffer);
+        std::free(gl_cmd->push_constant);
     }
 
     glDeleteFramebuffers(1, &gl_cmd->fbo);
 
     using Commands = std::vector<yar_command>;
-    cmd->commands.~Commands();
+    gl_cmd->commands.~Commands();
 
     std::free(gl_cmd);
+}
+
+void gl_removeCmdAllocator(yar_cmd_allocator* allocator)
+{
+    if (allocator == nullptr)
+        return;
+    std::free(allocator);
 }
 
 void* gl_mapBuffer(yar_buffer* buffer)
@@ -1631,9 +1647,20 @@ void gl_acquireNextImage(yar_swapchain* swapchain, uint32_t& swapchain_index)
         GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, gl_texture->id);
 }
 
+void gl_resetCmdAllocator(yar_cmd_allocator* allocator)
+{
+}
+
+void gl_beginCmd(yar_cmd_buffer* cmd)
+{
+    auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    gl_cmd->commands.clear();
+}
+
 void gl_cmdBindPipeline(yar_cmd_buffer* cmd, yar_pipeline* pipeline)
 {
-    cmd->commands.push_back([=]() {
+    auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    gl_cmd->commands.push_back([=]() {
         yar_gl_pipeline* gl_pipeline = reinterpret_cast<yar_gl_pipeline*>(pipeline);
 
         glBindProgramPipeline(gl_pipeline->program_pipeline);
@@ -1708,7 +1735,8 @@ void gl_cmdBindDescriptorSet(yar_cmd_buffer* cmd, yar_descriptor_set* set, uint3
     if (index > set->max_set)
         return;
 
-    cmd->commands.push_back([=]() {
+    auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    gl_cmd->commands.push_back([=]() {
         for (const auto& descriptor : set->descriptors)
         {
             const auto& infos = set->infos[index];
@@ -1814,17 +1842,17 @@ void gl_cmdBindDescriptorSet(yar_cmd_buffer* cmd, yar_descriptor_set* set, uint3
 
 void gl_cmdBindVertexBuffer(yar_cmd_buffer* cmd, yar_buffer* buffer, uint32_t count, uint32_t offset, uint32_t stride)
 {
-    cmd->commands.push_back([=]() {
-        auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    gl_cmd->commands.push_back([=]() {
         GLuint vao = gl_cmd->vao;
-
         glVertexArrayVertexBuffer(vao, 0, buffer->id, offset, stride);
     });
 }
 
 void gl_cmdBindIndexBuffer(yar_cmd_buffer* cmd, yar_buffer* buffer)
 {
-    cmd->commands.push_back([=]() {
+    auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    gl_cmd->commands.push_back([=]() {
         auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
         GLuint vao = gl_cmd->vao;
 
@@ -1834,12 +1862,14 @@ void gl_cmdBindIndexBuffer(yar_cmd_buffer* cmd, yar_buffer* buffer)
 
 void gl_cmdBindPushConstant(yar_cmd_buffer* cmd, void* data)
 {
-    uint32_t size = cmd->push_constant->size;
-    uint32_t pc_id = cmd->push_constant->buffer->id;
-    uint32_t binding = cmd->push_constant->binding;
+    auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+
+    uint32_t size = gl_cmd->push_constant->size;
+    uint32_t pc_id = gl_cmd->push_constant->buffer->id;
+    uint32_t binding = gl_cmd->push_constant->binding;
     std::vector<uint8_t> data_copy((uint8_t*)data, (uint8_t*)data + size);
     
-    cmd->commands.push_back([=]() {
+    gl_cmd->commands.push_back([=]() {
         glNamedBufferSubData(pc_id, 0, size, data_copy.data());
         glBindBufferBase(GL_UNIFORM_BUFFER, binding, pc_id);
     });
@@ -1847,8 +1877,8 @@ void gl_cmdBindPushConstant(yar_cmd_buffer* cmd, void* data)
 
 void gl_cmdBeginRenderPass(yar_cmd_buffer* cmd, yar_render_pass_desc* desc)
 {
-    cmd->commands.push_back([=]() {
-        auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    gl_cmd->commands.push_back([=]() {
         uint8_t color_attachment_count = desc->color_attachment_count;
         for (size_t i = 0; i < color_attachment_count; ++i)
         {
@@ -1917,15 +1947,16 @@ void gl_cmdBeginRenderPass(yar_cmd_buffer* cmd, yar_render_pass_desc* desc)
 
 void gl_cmdEndRenderPass(yar_cmd_buffer* cmd)
 {
-    cmd->commands.push_back([=]() {
+    auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    gl_cmd->commands.push_back([=]() {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     });
 }
 
 void gl_cmdDraw(yar_cmd_buffer* cmd, uint32_t first_vertex, uint32_t count)
 {
-    cmd->commands.push_back([=]() {
-        auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    gl_cmd->commands.push_back([=]() {
         GLuint vao = gl_cmd->vao;
         GLenum topology = gl_cmd->topology;
 
@@ -1942,9 +1973,8 @@ void gl_cmdDraw(yar_cmd_buffer* cmd, uint32_t first_vertex, uint32_t count)
 
 void gl_cmdDrawIndexed(yar_cmd_buffer* cmd, uint32_t index_count, yar_index_type type, uint32_t first_index, uint32_t first_vertex)
 {
-    // probably need to change function signature
-    cmd->commands.push_back([=]() {
-        auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    gl_cmd->commands.push_back([=]() {
         GLuint vao = gl_cmd->vao;
         GLenum topology = gl_cmd->topology;
         GLenum gl_type = util_get_gl_index_type(type);
@@ -1967,7 +1997,8 @@ void gl_cmdDrawIndexed(yar_cmd_buffer* cmd, uint32_t index_count, yar_index_type
 
 void gl_cmdDispatch(yar_cmd_buffer* cmd, uint32_t num_group_x, uint32_t num_group_y, uint32_t num_group_z)
 {
-    cmd->commands.push_back([=]() {
+    auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    gl_cmd->commands.push_back([=]() {
         glDispatchCompute(num_group_x, num_group_y, num_group_z);
         // TODO: there is probably should be separate function for barriers
         glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
@@ -1979,37 +2010,44 @@ void gl_cmdUpdateBuffer(yar_cmd_buffer* cmd, yar_buffer* buffer, size_t offset, 
     // HACK HACK HACK
     std::vector<uint8_t> data_copy((uint8_t*)data, (uint8_t*)data + size);
 
-    cmd->commands.push_back([=]() {
+    auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    gl_cmd->commands.push_back([=]() {
         glNamedBufferSubData(buffer->id, offset, size, data_copy.data());
     });
 }
 
 void gl_cmdSetViewport(yar_cmd_buffer* cmd, uint32_t width, uint32_t height)
 {
-    cmd->commands.push_back([=]() {
+    auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    gl_cmd->commands.push_back([=]() {
         glViewport(0, 0, width, height);
     });
 }
 
 void gl_cmdSetScissor(yar_cmd_buffer* cmd, uint32_t x, uint32_t y, uint32_t width, uint32_t height)
 {
-    cmd->commands.push_back([=]() {
-        auto* gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+    gl_cmd->commands.push_back([=]() {
         gl_cmd->scissor_enabled = true;
         glEnable(GL_SCISSOR_TEST);
         glScissor(x, y, width, height);
     });
 }
 
-void gl_queueSubmit(yar_cmd_queue* queue)
+void gl_endCmd(yar_cmd_buffer* cmd)
 {
-    for (auto& cmd : queue->queue)
+
+}
+
+void gl_queueSubmit(yar_cmd_queue* queue, yar_queue_submit_desc* desc)
+{
+    for (uint32_t i = 0; i < desc->cmd_count; ++i)
     {
-        for (auto& command : cmd->commands)
+        auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(desc->cmds[i]);
+        for (auto& command : gl_cmd->commands)
         {
             command();
         }
-        cmd->commands.clear();
     }
 }
 
@@ -2090,6 +2128,7 @@ bool gl_init_render(yar_device* device)
     device->add_descriptor_set      = gl_addDescriptorSet;
     device->add_pipeline            = gl_addPipeline;
     device->add_queue               = gl_addQueue;
+    device->add_cmd_allocator       = gl_addCmdAllocator;
     device->add_cmd                 = gl_addCmd;
     device->remove_swapchain        = gl_removeSwapChain;
     device->remove_buffer           = gl_removeBuffer;
@@ -2101,10 +2140,13 @@ bool gl_init_render(yar_device* device)
     device->remove_pipeline         = gl_removePipeline;
     device->remove_queue            = gl_removeQueue;
     device->remove_cmd              = gl_removeCmd;
+    device->remove_cmd_allocator    = gl_removeCmdAllocator;
     device->map_buffer              = gl_mapBuffer;
     device->unmap_buffer            = gl_unmapBuffer;
     device->update_descriptor_set   = gl_updateDescriptorSet;
     device->acquire_next_image      = gl_acquireNextImage;
+    device->reset_cmd_allocator     = gl_resetCmdAllocator;
+    device->begin_cmd               = gl_beginCmd;
     device->cmd_bind_pipeline       = gl_cmdBindPipeline;
     device->cmd_bind_descriptor_set = gl_cmdBindDescriptorSet;
     device->cmd_bind_vertex_buffer  = gl_cmdBindVertexBuffer;
@@ -2118,6 +2160,7 @@ bool gl_init_render(yar_device* device)
     device->cmd_update_buffer       = gl_cmdUpdateBuffer;
     device->cmd_set_viewport        = gl_cmdSetViewport;
     device->cmd_set_scissor         = gl_cmdSetScissor;
+    device->end_cmd                 = gl_endCmd;
     device->queue_submit            = gl_queueSubmit;
     device->queue_present           = gl_queuePresent;
 
@@ -2284,6 +2327,8 @@ void gl_cmdBeginGpuScope(yar_cmd_buffer* cmd, const char* name)
     if (!gpu_profiler_ready)
         return;
 
+    auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+
     yar_gl_gpu_frame& frame = gpu_frames[gpu_record_slot];
     if (frame.count >= kMaxGpuScopes || gpu_scope_depth >= kMaxGpuScopes)
         return;
@@ -2294,7 +2339,7 @@ void gl_cmdBeginGpuScope(yar_cmd_buffer* cmd, const char* name)
     gpu_scope_stack[gpu_scope_depth++] = index;
 
     const GLuint query = frame.scopes[index].begin_query;
-    cmd->commands.push_back([=]() {
+    gl_cmd->commands.push_back([=]() {
         glQueryCounter(query, GL_TIMESTAMP);
     });
 }
@@ -2304,9 +2349,11 @@ void gl_cmdEndGpuScope(yar_cmd_buffer* cmd)
     if (!gpu_profiler_ready || gpu_scope_depth == 0)
         return;
 
+    auto gl_cmd = reinterpret_cast<yar_gl_cmd_buffer*>(cmd);
+
     const uint32_t index = gpu_scope_stack[--gpu_scope_depth];
     const GLuint query = gpu_frames[gpu_record_slot].scopes[index].end_query;
-    cmd->commands.push_back([=]() {
+    gl_cmd->commands.push_back([=]() {
         glQueryCounter(query, GL_TIMESTAMP);
     });
 }

@@ -78,13 +78,13 @@ struct UBO
 	CameraData cam;
 } ubo;
 
-float yaw = -90.0f;	
+float yaw = -90.0f;
 float pitch = 0.0f;
 float lastX = 1920.0f / 2.0;
 float lastY = 1080.0 / 2.0;
 float fov = 45.0f;
 
-float deltaTime = 0.0f;	
+float deltaTime = 0.0f;
 float lastFrame = 0.0f;
 
 Vector4* light_pos = nullptr;
@@ -130,14 +130,14 @@ auto main() -> int {
 	init_window(app_layer);
 	register_mouse_callback(mouse_callback);
 	register_scroll_callback(scroll_callback);
-	
+
 	init_asset_manager();
 	init_render();
 
 	const auto& win_dims = get_window_dims();
 	uint32_t w = win_dims.width;
 	uint32_t h = win_dims.height;
-	
+
 	yar_swapchain_desc swapchain_desc{};
 	swapchain_desc.buffer_count = 2;
 	swapchain_desc.format = yar_format_r8g8b8a8_srgb;
@@ -251,7 +251,7 @@ auto main() -> int {
 
 	Vector4 backpack_pos(0.0f);
 
-	
+
 	auto skybox_vertexes = std::vector<VertexStatic>{
 		// Front face
 		VertexStatic{{-1.0f, -1.0f,  1.0f}},
@@ -404,7 +404,7 @@ auto main() -> int {
 	add_sampler(&sampler_desc, &skybox_sampler);
 
 	constexpr uint32_t frames_in_flight = 3;
-	uint32_t frame_index = 0; 
+	uint32_t frame_index = 0;
 
 	yar_buffer_desc buffer_desc;
 	buffer_desc.size = sizeof(ubo);
@@ -414,7 +414,7 @@ auto main() -> int {
 	for (auto& buf : ubo_buf)
 		add_buffer(&buffer_desc, &buf);
 
-	// Need to make something with shaders path 
+	// Need to make something with shaders path
 	yar_shader_load_desc shader_load_desc = {};
 	shader_load_desc.stages[0] = { "shaders/base_vert.hlsl", "main", yar_shader_stage::yar_shader_stage_vert };
 	shader_load_desc.stages[1] = { "shaders/base_frag.hlsl", "main", yar_shader_stage::yar_shader_stage_pixel };
@@ -450,7 +450,7 @@ auto main() -> int {
 	add_shader(shader_desc, &imgui_shader);
 	std::free(shader_desc);
 	shader_desc = nullptr;
-	 
+
 	yar_vertex_layout layout{};
 	yar_depth_stencil_state depth_stencil{};
 	VertexStatic::setup_layout(layout);
@@ -585,9 +585,9 @@ auto main() -> int {
 	pipeline_desc.topology = yar_primitive_topology_triangle_list;
 
 	yar_depth_stencil_state imgui_depth{};
-	imgui_depth.depth_enable = false;                       
-	imgui_depth.depth_write = false;                       
-	imgui_depth.stencil_enable = false;                    
+	imgui_depth.depth_enable = false;
+	imgui_depth.depth_write = false;
+	imgui_depth.stencil_enable = false;
 	imgui_depth.depth_func = yar_depth_stencil_func_never;
 	pipeline_desc.depth_stencil_state = imgui_depth;
 
@@ -602,8 +602,8 @@ auto main() -> int {
 	pipeline_desc.blend_state = imgui_blend;
 
 	yar_rasterizer_state imgui_raster{};
-	imgui_raster.fill_mode = yar_fill_mode_solid;  
-	imgui_raster.cull_mode = yar_cull_mode_none;   
+	imgui_raster.fill_mode = yar_fill_mode_solid;
+	imgui_raster.cull_mode = yar_cull_mode_none;
 	imgui_raster.front_counter_clockwise = false;
 	pipeline_desc.rasterizer_state = imgui_raster;
 
@@ -615,12 +615,19 @@ auto main() -> int {
 	yar_cmd_queue* queue;
 	add_queue(&queue_desc, &queue);
 
+	yar_cmd_allocator_desc allocator_desc = {};
+	allocator_desc.name = "FrameAllocator";
+	allocator_desc.queue = queue;
+	yar_cmd_allocator* allocator;
+	add_cmd_allocator(&allocator_desc, &allocator);
+
 	yar_push_constant_desc pc_desc{};
 	pc_desc.name = "push_constant";
 	pc_desc.shader = shader;
 	pc_desc.size = sizeof(uint32_t) * 4;
 	yar_cmd_buffer_desc cmd_desc;
-	cmd_desc.current_queue = queue;
+	cmd_desc.allocator = allocator;
+	cmd_desc.name = "CmdBuffer";
 	cmd_desc.use_push_constant = true;
 	cmd_desc.pc_desc = &pc_desc;
 	yar_cmd_buffer* cmd;
@@ -658,7 +665,7 @@ auto main() -> int {
 	add_buffer(&imgui_buffer_desc, &imgui_ib);
 
 	imgui_get_new_frame_data();
-	
+
 	while(update_window())
 	{
 		profiler_begin_frame();
@@ -766,8 +773,9 @@ auto main() -> int {
 			uint32_t sc_image;
 			acquire_next_image(swapchain, sc_image);
 
+			reset_cmd_allocator(allocator);
+			begin_cmd(cmd);
 			YAR_GPU_SCOPE_BEGIN(cmd, "GPU Frame");
-
 			yar_render_pass_desc shadow_map_pass_desc{};
 			shadow_map_pass_desc.color_attachment_count = 0;
 			shadow_map_pass_desc.depth_stencil_attachment.target = shadow_map_target;
@@ -862,11 +870,15 @@ auto main() -> int {
 			YAR_GPU_SCOPE_END(cmd); // Main Pass
 
 			YAR_GPU_SCOPE_END(cmd); // GPU Frame
+			end_cmd(cmd);
 
 		} // Record
 
 		{ YAR_CPU_SCOPE("Submit");
-			queue_submit(queue);
+			yar_queue_submit_desc submit_desc = {};
+			submit_desc.cmd_count = 1;
+			submit_desc.cmds = &cmd;
+			queue_submit(queue, &submit_desc);
 		}
 
 		{ YAR_CPU_SCOPE("Present");

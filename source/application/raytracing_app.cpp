@@ -746,8 +746,15 @@ auto main() -> int
 	yar_cmd_queue* queue;
 	add_queue(&queue_desc, &queue);
 
+	yar_cmd_allocator_desc allocator_desc = {};
+	allocator_desc.name = "FrameAllocator";
+	allocator_desc.queue = queue;
+	yar_cmd_allocator* allocator;
+	add_cmd_allocator(&allocator_desc, &allocator);
+
 	yar_cmd_buffer_desc cmd_desc{};
-	cmd_desc.current_queue = queue;
+	cmd_desc.allocator = allocator;
+	cmd_desc.name = "CmdBuffer";
 	cmd_desc.use_push_constant = false;
 	yar_cmd_buffer* cmd;
 	add_cmd(&cmd_desc, &cmd);
@@ -809,6 +816,8 @@ auto main() -> int
 		uint32_t sc_image;
 		acquire_next_image(swapchain, sc_image);
 
+		reset_cmd_allocator(allocator);
+		begin_cmd(cmd);
 		YAR_GPU_SCOPE_BEGIN(cmd, "GPU Frame");
 
 		YAR_GPU_SCOPE_BEGIN(cmd, "Raytrace Dispatch");
@@ -863,8 +872,12 @@ auto main() -> int
 		cmd_end_render_pass(cmd);
 
 		YAR_GPU_SCOPE_END(cmd); // GPU Frame
+		end_cmd(cmd);
 
-		queue_submit(queue);
+		yar_queue_submit_desc submit_desc = {};
+		submit_desc.cmd_count = 1;
+		submit_desc.cmds = &cmd;
+		queue_submit(queue, &submit_desc);
 
 		yar_queue_present_desc present_desc{};
 		present_desc.swapchain = swapchain;

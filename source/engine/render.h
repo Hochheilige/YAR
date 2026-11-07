@@ -6,8 +6,8 @@
 #include <array>
 #include <vector>
 #include <queue>
-#include <functional>
 #include <variant>
+#include <unordered_map>
 #include <set>
 
 // ======================================= //
@@ -65,8 +65,6 @@ using yar_resource_update_desc = std::variant<yar_buffer_update_desc*, yar_textu
             - as far as OpenGL render immediately 
 */
 
-// TODO: Command probably have to be a struct for other render API
-using yar_command = std::function<void()>;
 using yar_descriptor_index_map = std::unordered_map<std::string, uint32_t>;
 
 // Interesting thing got it from The-Forge
@@ -612,22 +610,37 @@ struct yar_cmd_queue_desc
 
 struct yar_cmd_queue;
 
+struct yar_cmd_allocator_desc
+{
+    const char* name;
+    yar_cmd_queue* queue;
+};
+
+struct yar_cmd_allocator
+{
+    yar_cmd_queue* queue;
+};
+
 struct yar_cmd_buffer_desc
 {
-    yar_cmd_queue* current_queue;
+    yar_cmd_allocator* allocator;
+    const char* name;
     bool use_push_constant;
     yar_push_constant_desc* pc_desc;
 };
 
 struct yar_cmd_buffer
 {
-    std::vector<yar_command> commands;
-    yar_push_constant* push_constant;
 };
 
 struct yar_cmd_queue
 {
-    std::vector<yar_cmd_buffer*> queue;
+};
+
+struct yar_queue_submit_desc
+{
+    yar_cmd_buffer** cmds;
+    uint32_t cmd_count;
 };
 
 struct yar_queue_present_desc
@@ -689,6 +702,7 @@ DECLARE_YAR_RENDER_FUNC(void, add_descriptor_set, yar_descriptor_set_desc* desc,
 //DECLARE_YAR_RENDER_FUNC(void, add_root_signature, RootSignatureDesc* desc, RootSignature** root_signature);
 DECLARE_YAR_RENDER_FUNC(void, add_pipeline, yar_pipeline_desc* desc, yar_pipeline** pipeline);
 DECLARE_YAR_RENDER_FUNC(void, add_queue, yar_cmd_queue_desc* desc, yar_cmd_queue** queue);
+DECLARE_YAR_RENDER_FUNC(void, add_cmd_allocator, yar_cmd_allocator_desc* desc, yar_cmd_allocator** allocator);
 DECLARE_YAR_RENDER_FUNC(void, add_cmd, yar_cmd_buffer_desc* desc, yar_cmd_buffer** cmd);
 
 // Every add_* above has a matching remove_* here. A resource frees only what it
@@ -705,9 +719,12 @@ DECLARE_YAR_RENDER_FUNC(void, remove_descriptor_set, yar_descriptor_set* set);
 DECLARE_YAR_RENDER_FUNC(void, remove_pipeline, yar_pipeline* pipeline);
 DECLARE_YAR_RENDER_FUNC(void, remove_queue, yar_cmd_queue* queue);
 DECLARE_YAR_RENDER_FUNC(void, remove_cmd, yar_cmd_buffer* cmd);
+DECLARE_YAR_RENDER_FUNC(void, remove_cmd_allocator, yar_cmd_allocator* allocator);
 
 DECLARE_YAR_RENDER_FUNC(void, update_descriptor_set, yar_update_descriptor_set_desc* desc, yar_descriptor_set* set);
 DECLARE_YAR_RENDER_FUNC(void, acquire_next_image, yar_swapchain* swapchain, uint32_t& swapchain_index);
+DECLARE_YAR_RENDER_FUNC(void, reset_cmd_allocator, yar_cmd_allocator* allocator);
+DECLARE_YAR_RENDER_FUNC(void, begin_cmd, yar_cmd_buffer* cmd);
 DECLARE_YAR_RENDER_FUNC(void, cmd_bind_pipeline, yar_cmd_buffer* cmd, yar_pipeline* pipeline);
 DECLARE_YAR_RENDER_FUNC(void, cmd_bind_descriptor_set, yar_cmd_buffer* cmd, yar_descriptor_set* set, uint32_t index);
 DECLARE_YAR_RENDER_FUNC(void, cmd_bind_vertex_buffer, yar_cmd_buffer* cmd, yar_buffer* buffer, uint32_t count, uint32_t offset, uint32_t stride);
@@ -715,14 +732,14 @@ DECLARE_YAR_RENDER_FUNC(void, cmd_bind_index_buffer, yar_cmd_buffer* cmd, yar_bu
 DECLARE_YAR_RENDER_FUNC(void, cmd_bind_push_constant, yar_cmd_buffer* cmd, void* data);
 DECLARE_YAR_RENDER_FUNC(void, cmd_begin_render_pass, yar_cmd_buffer* cmd, yar_render_pass_desc* desc);
 DECLARE_YAR_RENDER_FUNC(void, cmd_end_render_pass, yar_cmd_buffer* cmd);
-DECLARE_YAR_RENDER_FUNC(void, cmd_end_render_pass, yar_cmd_buffer* cmd);
 DECLARE_YAR_RENDER_FUNC(void, cmd_draw, yar_cmd_buffer* cmd, uint32_t first_vertex, uint32_t count);
 DECLARE_YAR_RENDER_FUNC(void, cmd_draw_indexed, yar_cmd_buffer* cmd, uint32_t index_count, yar_index_type type, uint32_t first_index, uint32_t first_vertex);
 DECLARE_YAR_RENDER_FUNC(void, cmd_dispatch, yar_cmd_buffer* cmd, uint32_t num_groups_x, uint32_t num_groups_y, uint32_t num_groups_z);
 DECLARE_YAR_RENDER_FUNC(void, cmd_update_buffer, yar_cmd_buffer* cmd, yar_buffer* buffer, size_t offset, size_t size, void* data);
 DECLARE_YAR_RENDER_FUNC(void, cmd_set_viewport, yar_cmd_buffer* cmd, uint32_t width, uint32_t height);
 DECLARE_YAR_RENDER_FUNC(void, cmd_set_scissor, yar_cmd_buffer* cmd, uint32_t x, uint32_t y, uint32_t width, uint32_t height);
-DECLARE_YAR_RENDER_FUNC(void, queue_submit, yar_cmd_queue* queue);
+DECLARE_YAR_RENDER_FUNC(void, end_cmd, yar_cmd_buffer* cmd);
+DECLARE_YAR_RENDER_FUNC(void, queue_submit, yar_cmd_queue* queue, yar_queue_submit_desc* desc);
 DECLARE_YAR_RENDER_FUNC(void, queue_present, yar_cmd_queue* queue, yar_queue_present_desc* desc);
 
 DECLARE_YAR_RENDER_FUNC(void, cmd_begin_gpu_scope, yar_cmd_buffer* cmd, const char* name);

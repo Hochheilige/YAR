@@ -106,6 +106,12 @@ void add_queue(yar_cmd_queue_desc* desc, yar_cmd_queue** queue)
         device->add_queue(desc, queue);
 }
 
+void add_cmd_allocator(yar_cmd_allocator_desc* desc, yar_cmd_allocator** allocator)
+{
+    if (device && device->add_cmd_allocator)
+        device->add_cmd_allocator(desc, allocator);
+}
+
 void add_cmd(yar_cmd_buffer_desc* desc, yar_cmd_buffer** cmd)
 {
     if (device && device->add_cmd)
@@ -172,6 +178,12 @@ void remove_cmd(yar_cmd_buffer* cmd)
         device->remove_cmd(cmd);
 }
 
+void remove_cmd_allocator(yar_cmd_allocator* allocator)
+{
+    if (device && device->remove_cmd_allocator)
+        device->remove_cmd_allocator(allocator);
+}
+
 void update_descriptor_set(yar_update_descriptor_set_desc* desc, yar_descriptor_set* set)
 {
     if (device && device->update_descriptor_set)
@@ -182,6 +194,18 @@ void acquire_next_image(yar_swapchain* swapchain, uint32_t& swapchain_index)
 {
     if (device && device->acquire_next_image)
         device->acquire_next_image(swapchain, swapchain_index);
+}
+
+void reset_cmd_allocator(yar_cmd_allocator* allocator)
+{
+    if (device && device->reset_cmd_allocator)
+        device->reset_cmd_allocator(allocator);
+}
+
+void begin_cmd(yar_cmd_buffer* cmd)
+{
+    if (device && device->begin_cmd)
+        device->begin_cmd(cmd);
 }
 
 void cmd_bind_pipeline(yar_cmd_buffer* cmd, yar_pipeline* pipeline)
@@ -262,10 +286,16 @@ void cmd_set_scissor(yar_cmd_buffer* cmd, uint32_t x, uint32_t y, uint32_t width
         device->cmd_set_scissor(cmd, x, y, width, height);
 }
 
-void queue_submit(yar_cmd_queue* queue)
+void end_cmd(yar_cmd_buffer* cmd)
+{
+    if (device && device->end_cmd)
+        device->end_cmd(cmd);
+}
+
+void queue_submit(yar_cmd_queue* queue, yar_queue_submit_desc* desc)
 {
     if (device && device->queue_submit)
-        device->queue_submit(queue);
+        device->queue_submit(queue, desc);
 }
 
 void queue_present(yar_cmd_queue* queue, yar_queue_present_desc* desc)

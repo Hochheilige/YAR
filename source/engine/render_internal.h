@@ -30,6 +30,7 @@ struct yar_device
     // void (*add_root_signature)(RootSignatureDesc* desc, RootSignature** root_signature);
     void (*add_pipeline)(yar_pipeline_desc* desc, yar_pipeline** pipeline);
     void (*add_queue)(yar_cmd_queue_desc* desc, yar_cmd_queue** queue);
+    void (*add_cmd_allocator)(yar_cmd_allocator_desc* desc, yar_cmd_allocator** allocator);
     void (*add_cmd)(yar_cmd_buffer_desc* desc, yar_cmd_buffer** cmd);
     void (*remove_swapchain)(yar_swapchain* swapchain);
     void (*remove_buffer)(yar_buffer* buffer);
@@ -41,9 +42,12 @@ struct yar_device
     void (*remove_pipeline)(yar_pipeline* pipeline);
     void (*remove_queue)(yar_cmd_queue* queue);
     void (*remove_cmd)(yar_cmd_buffer* cmd);
+    void (*remove_cmd_allocator)(yar_cmd_allocator* allocator);
 
     void (*update_descriptor_set)(yar_update_descriptor_set_desc* desc, yar_descriptor_set* set);
     void (*acquire_next_image)(yar_swapchain* swapchain, uint32_t& swapchain_index);
+    void (*reset_cmd_allocator)(yar_cmd_allocator* allocator);
+    void (*begin_cmd)(yar_cmd_buffer* cmd);
     void (*cmd_bind_pipeline)(yar_cmd_buffer* cmd, yar_pipeline* pipeline);
     void (*cmd_bind_descriptor_set)(yar_cmd_buffer* cmd, yar_descriptor_set* set, uint32_t index);
     void (*cmd_bind_vertex_buffer)(yar_cmd_buffer* cmd, yar_buffer* buffer, uint32_t count, uint32_t offset, uint32_t stride);
@@ -57,7 +61,8 @@ struct yar_device
     void (*cmd_update_buffer)(yar_cmd_buffer* cmd, yar_buffer* buffer, size_t offset, size_t size, void* data);
     void (*cmd_set_viewport)(yar_cmd_buffer* cmd, uint32_t width, uint32_t height);
     void (*cmd_set_scissor)(yar_cmd_buffer* cmd, uint32_t x, uint32_t y, uint32_t width, uint32_t height);
-    void (*queue_submit)(yar_cmd_queue* queue);
+    void (*end_cmd)(yar_cmd_buffer* cmd);
+    void (*queue_submit)(yar_cmd_queue* queue, yar_queue_submit_desc* desc);
     void (*queue_present)(yar_cmd_queue* queue, yar_queue_present_desc* desc);
 
     void (*cmd_begin_gpu_scope)(yar_cmd_buffer* cmd, const char* name);
