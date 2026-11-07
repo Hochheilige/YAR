@@ -742,6 +742,7 @@ auto main() -> int
 	imgui_get_new_frame_data();
 
 	yar_cmd_queue_desc queue_desc{};
+	queue_desc.type = yar_cmd_queue_type_graphics;
 	yar_cmd_queue* queue;
 	add_queue(&queue_desc, &queue);
 

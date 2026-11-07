@@ -610,7 +610,8 @@ auto main() -> int {
 	yar_pipeline* imgui_pipeline;
 	add_pipeline(&pipeline_desc, &imgui_pipeline);
 
-	yar_cmd_queue_desc queue_desc;
+	yar_cmd_queue_desc queue_desc = {};
+	queue_desc.type = yar_cmd_queue_type_graphics;
 	yar_cmd_queue* queue;
 	add_queue(&queue_desc, &queue);
 

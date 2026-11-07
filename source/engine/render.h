@@ -328,6 +328,13 @@ enum yar_index_type : uint8_t
     yar_index_type_ushort
 };
 
+enum yar_cmd_queue_type : uint8_t
+{
+    yar_cmd_queue_type_graphics = 0, 
+    yar_cmd_queue_type_compute, 
+    yar_cmd_queue_type_copy, 
+};
+
 struct yar_texture_desc
 {
     yar_texture_type type;
@@ -600,7 +607,7 @@ struct yar_pipeline
 
 struct yar_cmd_queue_desc
 {
-    uint8_t dummy;
+    yar_cmd_queue_type type;
 };
 
 struct yar_cmd_queue;
