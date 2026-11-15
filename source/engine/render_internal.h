@@ -32,6 +32,7 @@ struct yar_device
     void (*add_queue)(yar_cmd_queue_desc* desc, yar_cmd_queue** queue);
     void (*add_cmd_allocator)(yar_cmd_allocator_desc* desc, yar_cmd_allocator** allocator);
     void (*add_cmd)(yar_cmd_buffer_desc* desc, yar_cmd_buffer** cmd);
+    void (*add_fence)(yar_fence_desc* desc, yar_fence** fence);
     void (*remove_swapchain)(yar_swapchain* swapchain);
     void (*remove_buffer)(yar_buffer* buffer);
     void (*remove_texture)(yar_texture* texture);
@@ -43,6 +44,7 @@ struct yar_device
     void (*remove_queue)(yar_cmd_queue* queue);
     void (*remove_cmd)(yar_cmd_buffer* cmd);
     void (*remove_cmd_allocator)(yar_cmd_allocator* allocator);
+    void (*remove_fence)(yar_fence* fence);
 
     void (*update_descriptor_set)(yar_update_descriptor_set_desc* desc, yar_descriptor_set* set);
     void (*acquire_next_image)(yar_swapchain* swapchain, uint32_t& swapchain_index);
@@ -64,6 +66,10 @@ struct yar_device
     void (*end_cmd)(yar_cmd_buffer* cmd);
     void (*queue_submit)(yar_cmd_queue* queue, yar_queue_submit_desc* desc);
     void (*queue_present)(yar_cmd_queue* queue, yar_queue_present_desc* desc);
+
+    uint64_t (*get_fence_value)(yar_fence* fence);
+    void (*wait_fence)(yar_fence* fence, uint64_t value);
+    void (*signal_fence)(yar_fence* fence, uint64_t value);
 
     void (*cmd_begin_gpu_scope)(yar_cmd_buffer* cmd, const char* name);
     void (*cmd_end_gpu_scope)(yar_cmd_buffer* cmd);

@@ -603,6 +603,22 @@ struct yar_pipeline
     yar_pipeline_type type;
 };
 
+struct yar_fence_desc
+{
+    const char* name;
+};
+
+struct yar_fence
+{
+
+};
+
+struct yar_fence_value
+{
+    yar_fence* fence;
+    uint64_t value;
+};
+
 struct yar_cmd_queue_desc
 {
     yar_cmd_queue_type type;
@@ -641,6 +657,10 @@ struct yar_queue_submit_desc
 {
     yar_cmd_buffer** cmds;
     uint32_t cmd_count;
+    yar_fence_value* wait_fences;
+    uint32_t wait_count;
+    yar_fence_value* signal_fences;
+    uint32_t signal_count;
 };
 
 struct yar_queue_present_desc
@@ -704,6 +724,7 @@ DECLARE_YAR_RENDER_FUNC(void, add_pipeline, yar_pipeline_desc* desc, yar_pipelin
 DECLARE_YAR_RENDER_FUNC(void, add_queue, yar_cmd_queue_desc* desc, yar_cmd_queue** queue);
 DECLARE_YAR_RENDER_FUNC(void, add_cmd_allocator, yar_cmd_allocator_desc* desc, yar_cmd_allocator** allocator);
 DECLARE_YAR_RENDER_FUNC(void, add_cmd, yar_cmd_buffer_desc* desc, yar_cmd_buffer** cmd);
+DECLARE_YAR_RENDER_FUNC(void, add_fence, yar_fence_desc* desc, yar_fence** fence);
 
 // Every add_* above has a matching remove_* here. A resource frees only what it
 // created itself: a swapchain drops its render targets, a cmd buffer drops its
@@ -720,6 +741,7 @@ DECLARE_YAR_RENDER_FUNC(void, remove_pipeline, yar_pipeline* pipeline);
 DECLARE_YAR_RENDER_FUNC(void, remove_queue, yar_cmd_queue* queue);
 DECLARE_YAR_RENDER_FUNC(void, remove_cmd, yar_cmd_buffer* cmd);
 DECLARE_YAR_RENDER_FUNC(void, remove_cmd_allocator, yar_cmd_allocator* allocator);
+DECLARE_YAR_RENDER_FUNC(void, remove_fence, yar_fence* fence);
 
 DECLARE_YAR_RENDER_FUNC(void, update_descriptor_set, yar_update_descriptor_set_desc* desc, yar_descriptor_set* set);
 DECLARE_YAR_RENDER_FUNC(void, acquire_next_image, yar_swapchain* swapchain, uint32_t& swapchain_index);
@@ -741,6 +763,10 @@ DECLARE_YAR_RENDER_FUNC(void, cmd_set_scissor, yar_cmd_buffer* cmd, uint32_t x, 
 DECLARE_YAR_RENDER_FUNC(void, end_cmd, yar_cmd_buffer* cmd);
 DECLARE_YAR_RENDER_FUNC(void, queue_submit, yar_cmd_queue* queue, yar_queue_submit_desc* desc);
 DECLARE_YAR_RENDER_FUNC(void, queue_present, yar_cmd_queue* queue, yar_queue_present_desc* desc);
+
+DECLARE_YAR_RENDER_FUNC(uint64_t, get_fence_value, yar_fence* fence);
+DECLARE_YAR_RENDER_FUNC(void, wait_fence, yar_fence* fence, uint64_t value);
+DECLARE_YAR_RENDER_FUNC(void, signal_fence, yar_fence* fence, uint64_t value);
 
 DECLARE_YAR_RENDER_FUNC(void, cmd_begin_gpu_scope, yar_cmd_buffer* cmd, const char* name);
 DECLARE_YAR_RENDER_FUNC(void, cmd_end_gpu_scope, yar_cmd_buffer* cmd);

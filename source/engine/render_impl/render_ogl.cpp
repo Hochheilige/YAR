@@ -143,7 +143,18 @@ struct yar_gl_cmd_buffer
     bool scissor_enabled;
 };
 
+struct gl_fence_value
+{
+    uint64_t value;
+    GLsync sync;
+};
 
+struct yar_gl_fence
+{
+    yar_fence fence;
+    uint64_t completed_value;
+    std::queue<gl_fence_value> fence_queue;
+};
 
 static constexpr std::array<yar_gl_format_info, yar_format_count> build_gl_format_table()
 {
@@ -1457,6 +1468,16 @@ void gl_addCmd(yar_cmd_buffer_desc* desc, yar_cmd_buffer** cmd)
     glCreateFramebuffers(1, &new_cmd->fbo);
 }
 
+void gl_addFence(yar_fence_desc* desc, yar_fence** fence)
+{
+    yar_gl_fence* new_fence = static_cast<yar_gl_fence*>(
+        std::calloc(1, sizeof(yar_gl_fence))
+    );
+
+    *fence = &new_fence->fence;
+    new(&new_fence->fence_queue) std::queue<gl_fence_value>();
+}
+
 // ======================================= //
 //            Remove Functions             //
 // ======================================= //
@@ -1612,6 +1633,23 @@ void gl_removeCmdAllocator(yar_cmd_allocator* allocator)
     if (allocator == nullptr)
         return;
     std::free(allocator);
+}
+
+void gl_removeFence(yar_fence* fence)
+{
+    if (fence == nullptr)
+        return;
+
+    auto* gl_fence = reinterpret_cast<yar_gl_fence*>(fence);
+    auto& queue = gl_fence->fence_queue;
+    while (!queue.empty())
+    {
+        glDeleteSync(queue.front().sync);
+        queue.pop();
+    }
+
+    std::destroy_at(&gl_fence->fence_queue);
+    std::free(gl_fence);
 }
 
 void* gl_mapBuffer(yar_buffer* buffer)
@@ -2049,6 +2087,13 @@ void gl_queueSubmit(yar_cmd_queue* queue, yar_queue_submit_desc* desc)
             command();
         }
     }
+
+    for (uint32_t i = 0; i < desc->signal_count; ++i)
+    {
+        auto* gl_fence = reinterpret_cast<yar_gl_fence*>(desc->signal_fences[i].fence);
+        GLsync fence_sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl_fence->fence_queue.push({ desc->signal_fences[i].value, fence_sync});
+    }
 }
 
 void gl_queuePresent(yar_cmd_queue* queue, yar_queue_present_desc* desc)
@@ -2097,6 +2142,66 @@ void gl_queuePresent(yar_cmd_queue* queue, yar_queue_present_desc* desc)
 #endif
 }
 
+uint64_t gl_getFenceValue(yar_fence* fence)
+{
+    auto* gl_fence = reinterpret_cast<yar_gl_fence*>(fence);
+    auto& queue = gl_fence->fence_queue;
+
+    GLint values[1];
+    while (!queue.empty())
+    {
+        gl_fence_value& fv = queue.front();
+        glGetSynciv(fv.sync, GL_SYNC_STATUS, 1, nullptr, values);
+        if (values[0] == GL_UNSIGNALED)
+            break;
+
+        gl_fence->completed_value = std::max(fv.value, gl_fence->completed_value);
+        glDeleteSync(fv.sync);
+        queue.pop();
+    }
+
+    return gl_fence->completed_value;
+}
+
+void gl_waitFence(yar_fence* fence, uint64_t value)
+{
+    auto* gl_fence = reinterpret_cast<yar_gl_fence*>(fence);
+    auto& queue = gl_fence->fence_queue;
+
+    GLbitfield flag = GL_SYNC_FLUSH_COMMANDS_BIT;
+    while (gl_fence->completed_value < value)
+    {
+        assert(!queue.empty());
+
+        gl_fence_value& fv = queue.front();
+        GLenum result = glClientWaitSync(fv.sync, flag, 1'000'000'000);
+        switch (result)
+        {
+        case GL_ALREADY_SIGNALED:
+        case GL_CONDITION_SATISFIED:
+        {
+            gl_fence->completed_value = std::max(fv.value, gl_fence->completed_value);
+            glDeleteSync(fv.sync);
+            queue.pop();
+            break;
+        }
+        case GL_TIMEOUT_EXPIRED:
+            break;
+        case GL_WAIT_FAILED:
+        default:
+            assert(false);
+        }
+
+        flag = 0u;
+    }
+}
+
+void gl_signalFence(yar_fence* fence, uint64_t value)
+{
+    auto* gl_fence = reinterpret_cast<yar_gl_fence*>(fence);
+    gl_fence->completed_value = value;
+}
+
 static void* win32_gl_get_proc(const char* name)
 {
     void* proc = (void*)wglGetProcAddress(name);
@@ -2130,6 +2235,7 @@ bool gl_init_render(yar_device* device)
     device->add_queue               = gl_addQueue;
     device->add_cmd_allocator       = gl_addCmdAllocator;
     device->add_cmd                 = gl_addCmd;
+    device->add_fence               = gl_addFence;
     device->remove_swapchain        = gl_removeSwapChain;
     device->remove_buffer           = gl_removeBuffer;
     device->remove_texture          = gl_removeTexture;
@@ -2141,6 +2247,7 @@ bool gl_init_render(yar_device* device)
     device->remove_queue            = gl_removeQueue;
     device->remove_cmd              = gl_removeCmd;
     device->remove_cmd_allocator    = gl_removeCmdAllocator;
+    device->remove_fence            = gl_removeFence;
     device->map_buffer              = gl_mapBuffer;
     device->unmap_buffer            = gl_unmapBuffer;
     device->update_descriptor_set   = gl_updateDescriptorSet;
@@ -2163,6 +2270,9 @@ bool gl_init_render(yar_device* device)
     device->end_cmd                 = gl_endCmd;
     device->queue_submit            = gl_queueSubmit;
     device->queue_present           = gl_queuePresent;
+    device->get_fence_value         = gl_getFenceValue;
+    device->wait_fence              = gl_waitFence;
+    device->signal_fence            = gl_signalFence;
 
 #if defined(YAR_PROFILE_ENABLED)
     device->cmd_begin_gpu_scope     = gl_cmdBeginGpuScope;

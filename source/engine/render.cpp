@@ -118,6 +118,12 @@ void add_cmd(yar_cmd_buffer_desc* desc, yar_cmd_buffer** cmd)
         device->add_cmd(desc, cmd);
 }
 
+void add_fence(yar_fence_desc* desc, yar_fence** fence)
+{
+    if (device && device->add_fence)
+        device->add_fence(desc, fence);
+}
+
 void remove_swapchain(yar_swapchain* swapchain)
 {
     if (device && device->remove_swapchain)
@@ -182,6 +188,12 @@ void remove_cmd_allocator(yar_cmd_allocator* allocator)
 {
     if (device && device->remove_cmd_allocator)
         device->remove_cmd_allocator(allocator);
+}
+
+void remove_fence(yar_fence* fence)
+{
+    if (device && device->remove_fence)
+        device->remove_fence(fence);
 }
 
 void update_descriptor_set(yar_update_descriptor_set_desc* desc, yar_descriptor_set* set)
@@ -302,6 +314,25 @@ void queue_present(yar_cmd_queue* queue, yar_queue_present_desc* desc)
 {
     if (device && device->queue_present)
         device->queue_present(queue, desc);
+}
+
+uint64_t get_fence_value(yar_fence* fence)
+{
+    if (device && device->get_fence_value)
+        return device->get_fence_value(fence);
+    return 0;
+}
+
+void wait_fence(yar_fence* fence, uint64_t value)
+{
+    if (device && device->wait_fence)
+        device->wait_fence(fence, value);
+}
+
+void signal_fence(yar_fence* fence, uint64_t value)
+{
+    if (device && device->signal_fence)
+        device->signal_fence(fence, value);
 }
 
 void cmd_begin_gpu_scope(yar_cmd_buffer* cmd, const char* name)
