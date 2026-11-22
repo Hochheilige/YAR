@@ -17,6 +17,7 @@
 #include <iostream>
 
 #include <cstddef>
+#include <cstdio>
 #include <cmath>
 
 static LARGE_INTEGER g_perf_frequency;
@@ -616,22 +617,40 @@ auto main() -> int {
 	add_queue(&queue_desc, &queue);
 
 	yar_cmd_allocator_desc allocator_desc = {};
-	allocator_desc.name = "FrameAllocator";
 	allocator_desc.queue = queue;
-	yar_cmd_allocator* allocator;
-	add_cmd_allocator(&allocator_desc, &allocator);
+	yar_cmd_allocator* allocators[frames_in_flight];
+	char name[32];
+	for (uint32_t i = 0; i < frames_in_flight; ++i)
+	{
+		std::snprintf(name, sizeof(name), "FrameAllocator%u", i);
+		allocator_desc.name = name;
+		add_cmd_allocator(&allocator_desc, &allocators[i]);
+	}
 
 	yar_push_constant_desc pc_desc{};
 	pc_desc.name = "push_constant";
 	pc_desc.shader = shader;
 	pc_desc.size = sizeof(uint32_t) * 4;
+
 	yar_cmd_buffer_desc cmd_desc;
-	cmd_desc.allocator = allocator;
-	cmd_desc.name = "CmdBuffer";
-	cmd_desc.use_push_constant = true;
 	cmd_desc.pc_desc = &pc_desc;
-	yar_cmd_buffer* cmd;
-	add_cmd(&cmd_desc, &cmd);
+	cmd_desc.use_push_constant = true;
+	yar_cmd_buffer* cmds[frames_in_flight];
+	for (uint32_t i = 0; i < frames_in_flight; ++i)
+	{
+		cmd_desc.allocator = allocators[i];
+		std::snprintf(name, sizeof(name), "CmdBuffer%u", i);
+		cmd_desc.name = name;
+		add_cmd(&cmd_desc, &cmds[i]);
+	}
+
+	yar_fence_desc fence_desc = {};
+	fence_desc.name = "FrameFence";
+	yar_fence* frame_fence;
+	add_fence(&fence_desc, &frame_fence);
+
+	uint64_t fence_value = 0ull;
+	uint64_t slot_value[frames_in_flight] = {};
 
 	Matrix4x4 model;
 
@@ -748,6 +767,8 @@ auto main() -> int {
 
 			}
 
+			wait_fence(frame_fence, slot_value[frame_index]);
+
 			yar_resource_update_desc resource_update_desc;
 			yar_buffer_update_desc update;
 			update.buffer = ubo_buf[frame_index];
@@ -768,6 +789,8 @@ auto main() -> int {
 
 		}
 
+		auto* allocator = allocators[frame_index];
+		auto* cmd = cmds[frame_index];
 		{ YAR_CPU_SCOPE("Record");
 
 			uint32_t sc_image;
@@ -878,6 +901,10 @@ auto main() -> int {
 			yar_queue_submit_desc submit_desc = {};
 			submit_desc.cmd_count = 1;
 			submit_desc.cmds = &cmd;
+			submit_desc.signal_count = 1;
+			yar_fence_value values[1] = { frame_fence, ++fence_value };
+			submit_desc.signal_fences = values;
+			slot_value[frame_index] = fence_value;
 			queue_submit(queue, &submit_desc);
 		}
 

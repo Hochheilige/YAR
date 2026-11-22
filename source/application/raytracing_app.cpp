@@ -13,6 +13,7 @@
 #include <random>
 #include <iostream>
 #include <stddef.h>
+#include <cstdio>
 #include <cmath>
 #include <algorithm>
 
@@ -747,20 +748,37 @@ auto main() -> int
 	add_queue(&queue_desc, &queue);
 
 	yar_cmd_allocator_desc allocator_desc = {};
-	allocator_desc.name = "FrameAllocator";
 	allocator_desc.queue = queue;
-	yar_cmd_allocator* allocator;
-	add_cmd_allocator(&allocator_desc, &allocator);
+	yar_cmd_allocator* allocators[frames_in_flight];
+	char name[32];
+	for (uint32_t i = 0; i < frames_in_flight; ++i)
+	{
+		std::snprintf(name, sizeof(name), "FrameAllocator%u", i);
+		allocator_desc.name = name;
+		add_cmd_allocator(&allocator_desc, &allocators[i]);
+	}
 
 	yar_cmd_buffer_desc cmd_desc{};
-	cmd_desc.allocator = allocator;
-	cmd_desc.name = "CmdBuffer";
 	cmd_desc.use_push_constant = false;
-	yar_cmd_buffer* cmd;
-	add_cmd(&cmd_desc, &cmd);
+	yar_cmd_buffer* cmds[frames_in_flight];
+	for (uint32_t i = 0; i < frames_in_flight; ++i)
+	{
+		std::snprintf(name, sizeof(name), "CmdBuffer%u", i);
+		cmd_desc.name = name;
+		cmd_desc.allocator = allocators[i];
+		add_cmd(&cmd_desc, &cmds[i]);
+	}
+
+	yar_fence_desc fence_desc = {};
+	fence_desc.name = "FrameFence";
+	yar_fence* frame_fence;
+	add_fence(&fence_desc, &frame_fence);
 
 	uint32_t group_x = (dims.width + 15) / 16;
 	uint32_t group_y = (dims.height + 15) / 16;
+
+	uint64_t fence_value = 0ull;
+	uint64_t slot_value[frames_in_flight] = {};
 
 	while (update_window())
 	{
@@ -778,6 +796,7 @@ auto main() -> int
 		// The previous frame's commands already ran in queue_submit, so the old buffers are free to go.
 		if (selected_scene != loaded_scene)
 		{
+			wait_fence(frame_fence, fence_value);
 			loaded_scene = selected_scene;
 			load_scene(static_cast<scene_id>(loaded_scene), quad, uav_set);
 		}
@@ -805,6 +824,8 @@ auto main() -> int
 		ubo.use_bvh = use_bvh ? 1u : 0u;
 		ubo.ui_ortho = ortho;
 
+		wait_fence(frame_fence, slot_value[frame_index]);
+
 		yar_buffer_update_desc update{};
 		update.buffer = ubo_buf[frame_index].get();
 		update.size = sizeof(ubo);
@@ -815,6 +836,9 @@ auto main() -> int
 
 		uint32_t sc_image;
 		acquire_next_image(swapchain, sc_image);
+
+		auto* allocator = allocators[frame_index];
+		auto* cmd = cmds[frame_index];
 
 		reset_cmd_allocator(allocator);
 		begin_cmd(cmd);
@@ -877,6 +901,10 @@ auto main() -> int
 		yar_queue_submit_desc submit_desc = {};
 		submit_desc.cmd_count = 1;
 		submit_desc.cmds = &cmd;
+		submit_desc.signal_count = 1;
+		yar_fence_value values[1] = { frame_fence, ++fence_value };
+		submit_desc.signal_fences = values;
+		slot_value[frame_index] = fence_value;
 		queue_submit(queue, &submit_desc);
 
 		yar_queue_present_desc present_desc{};
