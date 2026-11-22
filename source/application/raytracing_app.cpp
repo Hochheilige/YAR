@@ -491,9 +491,6 @@ auto main() -> int
 			ImGui::SliderInt("Max Ray Depth", &max_ray_depth, 1, 100);
 			ImGui::Checkbox("Use BVH", &use_bvh);
 			ImGui::End();
-
-			// No-op unless built in the Profile configuration.
-			profiler_draw_imgui();
 		};
 
 
