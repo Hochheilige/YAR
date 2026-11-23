@@ -8,3 +8,6 @@ if errorlevel 1 exit /b 1
 
 python tools/download_slang.py
 if errorlevel 1 exit /b 1
+
+python tools/download_agility_sdk.py
+if errorlevel 1 exit /b 1

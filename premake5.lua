@@ -46,6 +46,7 @@ project "Engine"
     }
 
     includedirs {
+        "external/agility_sdk/include",
         "external/glad/include",
         "external/imgui",
         "external/spirv-reflect",
@@ -152,6 +153,13 @@ project "Application"
         "Engine",
     }
 
+    -- D3D12SDKPath in render_d3d12.cpp points the runtime at this folder.
+    postbuildcommands {
+        "{MKDIR} \"%{cfg.targetdir}/D3D12\"",
+        "{COPYFILE} \"%{wks.location}/external/agility_sdk/bin/D3D12Core.dll\" \"%{cfg.targetdir}/D3D12\"",
+        "{COPYFILE} \"%{wks.location}/external/agility_sdk/bin/d3d12SDKLayers.dll\" \"%{cfg.targetdir}/D3D12\"",
+    }
+
     filter { "configurations:Debug" }
         symbols "On"
         runtime "Debug"
@@ -211,6 +219,13 @@ project "Raytracer"
     }
     links {
         "Engine",
+    }
+
+    -- D3D12SDKPath in render_d3d12.cpp points the runtime at this folder.
+    postbuildcommands {
+        "{MKDIR} \"%{cfg.targetdir}/D3D12\"",
+        "{COPYFILE} \"%{wks.location}/external/agility_sdk/bin/D3D12Core.dll\" \"%{cfg.targetdir}/D3D12\"",
+        "{COPYFILE} \"%{wks.location}/external/agility_sdk/bin/d3d12SDKLayers.dll\" \"%{cfg.targetdir}/D3D12\"",
     }
 
     filter { "configurations:Debug" }

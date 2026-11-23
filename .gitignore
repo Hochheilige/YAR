@@ -37,6 +37,7 @@ external/lib/
 external/dxc/
 external/glad/
 external/slang/
+external/agility_sdk/
 
 # Visual Studio 2015/2017 cache/options directory
 .vs/
