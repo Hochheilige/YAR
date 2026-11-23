@@ -65,6 +65,9 @@ project "Engine"
         links {
             "opengl32",
             "dwmapi",
+            "d3d12",
+            "dxgi",
+            "dxguid",
             "dxcompiler",
             "zlibstaticd",
             "assimp-vc143-mtd",
@@ -81,6 +84,9 @@ project "Engine"
         links {
             "opengl32",
             "dwmapi",
+            "d3d12",
+            "dxgi",
+            "dxguid",
             "dxcompiler",
             "zlibstatic",
             "assimp-vc143-mt",
@@ -98,6 +104,9 @@ project "Engine"
         links {
             "opengl32",
             "dwmapi",
+            "d3d12",
+            "dxgi",
+            "dxguid",
             "dxcompiler",
             "zlibstatic",
             "assimp-vc143-mt",

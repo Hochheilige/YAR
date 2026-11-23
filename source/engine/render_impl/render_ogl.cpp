@@ -2216,6 +2216,9 @@ static void* win32_gl_get_proc(const char* name)
 // Maybe need to add some params to this function in future
 bool gl_init_render(yar_device* device)
 {
+    if (!create_gl_context())
+        return false;
+
     if (!gladLoadGLLoader((GLADloadproc)win32_gl_get_proc))
         return false;
 

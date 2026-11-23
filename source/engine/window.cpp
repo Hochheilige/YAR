@@ -120,7 +120,25 @@ bool init_window(const std::function<void()>& imgui_layer)
     if (!g_hdc)
         return false;
 
-    // --- WGL bootstrap: temp context to load extensions ---
+    ShowWindow(g_hwnd, SW_SHOW);
+    UpdateWindow(g_hwnd);
+
+    dims.width = screen_width;
+    dims.height = screen_height;
+
+    imgui_init(g_hwnd, imgui_layer);
+
+    return true;
+}
+
+bool create_gl_context()
+{
+    // A pixel format can be set only once per window, so the temp context lives on a throwaway one.
+    HWND tmp_hwnd = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandle(nullptr), nullptr);
+    if (!tmp_hwnd)
+        return false;
+    HDC tmp_hdc = GetDC(tmp_hwnd);
+
     PIXELFORMATDESCRIPTOR tmp_pfd = {};
     tmp_pfd.nSize = sizeof(tmp_pfd);
     tmp_pfd.nVersion = 1;
@@ -130,50 +148,30 @@ bool init_window(const std::function<void()>& imgui_layer)
     tmp_pfd.cDepthBits = 24;
     tmp_pfd.cStencilBits = 8;
 
-    int tmp_format = ChoosePixelFormat(g_hdc, &tmp_pfd);
-    if (!tmp_format)
-        return false;
-    SetPixelFormat(g_hdc, tmp_format, &tmp_pfd);
+    PFNWGLCREATECONTEXTATTRIBSARBPROC wglCreateContextAttribsARB = nullptr;
+    PFNWGLCHOOSEPIXELFORMATARBPROC wglChoosePixelFormatARB = nullptr;
 
-    HGLRC tmp_ctx = wglCreateContext(g_hdc);
-    if (!tmp_ctx)
-        return false;
-    wglMakeCurrent(g_hdc, tmp_ctx);
+    int tmp_format = ChoosePixelFormat(tmp_hdc, &tmp_pfd);
+    HGLRC tmp_ctx = nullptr;
+    if (tmp_format && SetPixelFormat(tmp_hdc, tmp_format, &tmp_pfd))
+        tmp_ctx = wglCreateContext(tmp_hdc);
 
-    // Load WGL extensions
-    auto wglCreateContextAttribsARB = (PFNWGLCREATECONTEXTATTRIBSARBPROC)
-        wglGetProcAddress("wglCreateContextAttribsARB");
-    auto wglChoosePixelFormatARB = (PFNWGLCHOOSEPIXELFORMATARBPROC)
-        wglGetProcAddress("wglChoosePixelFormatARB");
-
-    if (!wglCreateContextAttribsARB || !wglChoosePixelFormatARB)
+    if (tmp_ctx && wglMakeCurrent(tmp_hdc, tmp_ctx))
     {
+        wglCreateContextAttribsARB = (PFNWGLCREATECONTEXTATTRIBSARBPROC)
+            wglGetProcAddress("wglCreateContextAttribsARB");
+        wglChoosePixelFormatARB = (PFNWGLCHOOSEPIXELFORMATARBPROC)
+            wglGetProcAddress("wglChoosePixelFormatARB");
         wglMakeCurrent(nullptr, nullptr);
-        wglDeleteContext(tmp_ctx);
-        return false;
     }
 
-    // Destroy temp context
-    wglMakeCurrent(nullptr, nullptr);
-    wglDeleteContext(tmp_ctx);
+    if (tmp_ctx)
+        wglDeleteContext(tmp_ctx);
+    ReleaseDC(tmp_hwnd, tmp_hdc);
+    DestroyWindow(tmp_hwnd);
 
-    // Need to re-create the window to set a new pixel format
-    ReleaseDC(g_hwnd, g_hdc);
-    DestroyWindow(g_hwnd);
-
-    g_hwnd = CreateWindowExW(
-        0,
-        WINDOW_CLASS_NAME,
-        L"Yet Another Renderer",
-        WS_POPUP,
-        0, 0,
-        screen_width, screen_height,
-        nullptr, nullptr, hInstance, nullptr
-    );
-    if (!g_hwnd)
+    if (!wglCreateContextAttribsARB || !wglChoosePixelFormatARB)
         return false;
-
-    g_hdc = GetDC(g_hwnd);
 
     // Choose proper pixel format with ARB extension
     int pixel_format_attribs[] = {
@@ -220,14 +218,6 @@ bool init_window(const std::function<void()>& imgui_layer)
     g_wglSwapIntervalEXT = (PFNWGLSWAPINTERVALEXTPROC)wglGetProcAddress("wglSwapIntervalEXT");
     if (g_wglSwapIntervalEXT)
         g_wglSwapIntervalEXT(0);
-
-    ShowWindow(g_hwnd, SW_SHOW);
-    UpdateWindow(g_hwnd);
-
-    dims.width = screen_width;
-    dims.height = screen_height;
-
-    imgui_init(g_hwnd, imgui_layer);
 
     return true;
 }

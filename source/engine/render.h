@@ -772,7 +772,16 @@ DECLARE_YAR_RENDER_FUNC(void, cmd_begin_gpu_scope, yar_cmd_buffer* cmd, const ch
 DECLARE_YAR_RENDER_FUNC(void, cmd_end_gpu_scope, yar_cmd_buffer* cmd);
 DECLARE_YAR_RENDER_FUNC(uint32_t, get_gpu_scope_results, yar_gpu_scope_result* out, uint32_t max_count);
 
-void init_render();
+enum yar_render_backend : uint8_t
+{
+    yar_render_backend_opengl,
+    yar_render_backend_d3d12,
+};
+
+// --d3d12 on the command line selects D3D12, OpenGL otherwise.
+yar_render_backend get_render_backend_from_command_line();
+
+void init_render(yar_render_backend backend);
 
 // Tears down backend owned state (staging buffers, gpu profiler queries) and
 // the device itself. Call it after every remove_*, while the GL context is

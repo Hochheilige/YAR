@@ -65,7 +65,7 @@ void imgui_init(void* window, const std::function<void()>& layer)
 	ImGuiIO& io = ImGui::GetIO();
 	ImGui::StyleColorsDark();
 
-	ImGui_ImplWin32_InitForOpenGL(hwnd);
+	ImGui_ImplWin32_Init(hwnd);
 }
 
 ImDrawData* imgui_get_new_frame_data()

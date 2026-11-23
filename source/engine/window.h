@@ -9,6 +9,7 @@ struct WindowDimensions
 };
 
 bool init_window(const std::function<void()>& imgui_layer = nullptr);
+bool create_gl_context();
 bool update_window();
 void terminate_window();
 

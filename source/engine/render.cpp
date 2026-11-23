@@ -1,6 +1,9 @@
 #include "render.h"
 #include "render_internal.h"
 
+#include <cstdlib>
+#include <cstring>
+
 static yar_device* device{ nullptr };
 
 void load_shader(yar_shader_load_desc* desc, yar_shader_desc** out)
@@ -356,15 +359,34 @@ uint32_t get_gpu_scope_results(yar_gpu_scope_result* out, uint32_t max_count)
 
 extern bool gl_init_render(yar_device* device);
 extern void gl_terminate_render();
+extern bool d3d12_init_render(yar_device* device);
+extern void d3d12_terminate_render();
 
-void init_render()
+static yar_render_backend active_backend = yar_render_backend_opengl;
+
+yar_render_backend get_render_backend_from_command_line()
+{
+    for (int i = 1; i < __argc; ++i)
+    {
+        if (std::strcmp(__argv[i], "--d3d12") == 0)
+            return yar_render_backend_d3d12;
+    }
+    return yar_render_backend_opengl;
+}
+
+void init_render(yar_render_backend backend)
 {
     if (device == nullptr)
     {
         device = static_cast<yar_device*>(std::calloc(1, sizeof(yar_device)));
     }
 
-    gl_init_render(device);
+    active_backend = backend;
+    switch (backend)
+    {
+    case yar_render_backend_opengl: gl_init_render(device); break;
+    case yar_render_backend_d3d12:  d3d12_init_render(device); break;
+    }
 }
 
 void terminate_render()
@@ -372,7 +394,11 @@ void terminate_render()
     if (device == nullptr)
         return;
 
-    gl_terminate_render();
+    switch (active_backend)
+    {
+    case yar_render_backend_opengl: gl_terminate_render(); break;
+    case yar_render_backend_d3d12:  d3d12_terminate_render(); break;
+    }
 
     std::free(device);
     device = nullptr;

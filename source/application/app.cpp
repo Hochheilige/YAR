@@ -133,7 +133,7 @@ auto main() -> int {
 	register_scroll_callback(scroll_callback);
 
 	init_asset_manager();
-	init_render();
+	init_render(get_render_backend_from_command_line());
 
 	const auto& win_dims = get_window_dims();
 	uint32_t w = win_dims.width;
