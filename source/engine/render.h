@@ -621,6 +621,7 @@ struct yar_fence_value
 
 struct yar_cmd_queue_desc
 {
+    const char* name;
     yar_cmd_queue_type type;
 };
 

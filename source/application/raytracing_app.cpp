@@ -483,6 +483,9 @@ auto main() -> int
 	bool use_bvh = true;
 	int32_t selected_scene = scene_spheres;
 
+	constexpr uint32_t frames_in_flight = 2;
+	uint32_t frame_index = 0;
+
 	const auto imgui_layer = [&]()
 		{
 			ImGui::Begin("Raytracer settings");
@@ -498,6 +501,28 @@ auto main() -> int
 	register_mouse_callback(mouse_callback);
 	register_scroll_callback(scroll_callback);
 	init_render(get_render_backend_from_command_line());
+
+	yar_cmd_queue_desc queue_desc{};
+	queue_desc.name = "GraphicsCommandQueue";
+	queue_desc.type = yar_cmd_queue_type_graphics;
+	yar_cmd_queue* queue;
+	add_queue(&queue_desc, &queue);
+
+	yar_cmd_allocator_desc allocator_desc = {};
+	allocator_desc.queue = queue;
+	yar_cmd_allocator* allocators[frames_in_flight];
+	char name[32];
+	for (uint32_t i = 0; i < frames_in_flight; ++i)
+	{
+		std::snprintf(name, sizeof(name), "FrameAllocator%u", i);
+		allocator_desc.name = name;
+		add_cmd_allocator(&allocator_desc, &allocators[i]);
+	}
+
+	yar_fence_desc fence_desc = {};
+	fence_desc.name = "FrameFence";
+	yar_fence* frame_fence;
+	add_fence(&fence_desc, &frame_fence);
 
 	const auto& win_dims = get_window_dims();
 	int32_t w = win_dims.width;
@@ -541,9 +566,6 @@ auto main() -> int
 	gpu_buffer vbo(&buffer_desc);
 
 	yar_texture* imgui_fonts = get_imgui_fonts();
-
-	constexpr uint32_t frames_in_flight = 2;
-	uint32_t frame_index = 0;
 
 	buffer_desc.size = sizeof(ubo);
 	buffer_desc.usage = yar_buffer_usage_uniform_buffer;
@@ -739,22 +761,6 @@ auto main() -> int
 
 	imgui_get_new_frame_data();
 
-	yar_cmd_queue_desc queue_desc{};
-	queue_desc.type = yar_cmd_queue_type_graphics;
-	yar_cmd_queue* queue;
-	add_queue(&queue_desc, &queue);
-
-	yar_cmd_allocator_desc allocator_desc = {};
-	allocator_desc.queue = queue;
-	yar_cmd_allocator* allocators[frames_in_flight];
-	char name[32];
-	for (uint32_t i = 0; i < frames_in_flight; ++i)
-	{
-		std::snprintf(name, sizeof(name), "FrameAllocator%u", i);
-		allocator_desc.name = name;
-		add_cmd_allocator(&allocator_desc, &allocators[i]);
-	}
-
 	yar_cmd_buffer_desc cmd_desc{};
 	cmd_desc.use_push_constant = false;
 	yar_cmd_buffer* cmds[frames_in_flight];
@@ -765,11 +771,6 @@ auto main() -> int
 		cmd_desc.allocator = allocators[i];
 		add_cmd(&cmd_desc, &cmds[i]);
 	}
-
-	yar_fence_desc fence_desc = {};
-	fence_desc.name = "FrameFence";
-	yar_fence* frame_fence;
-	add_fence(&fence_desc, &frame_fence);
 
 	uint32_t group_x = (dims.width + 15) / 16;
 	uint32_t group_y = (dims.height + 15) / 16;
